@@ -43,7 +43,6 @@ class Settings(BaseSettings):
     enable_docker_runtime: bool = True
     enable_local_runtime: bool = False
     allow_workspace_egress: bool = False
-    protected_hosts: list[str] = []
 
     # Execution limits.
     max_workspaces_per_org: int = 10

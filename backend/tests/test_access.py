@@ -4,6 +4,7 @@ import uuid
 
 import pytest
 
+from app import cli
 from app.db import session_scope
 from app.models import AuthSession, Credential, utcnow
 from tests.helpers import PASSWORD, Org, drain
@@ -285,3 +286,12 @@ def test_production_refuses_unsafe_settings():
     ):
         with pytest.raises(ValueError):
             Settings(environment="production", **values)
+
+
+def test_an_operator_can_reset_a_password(org, client):
+    password = cli.reset_password("Owner@example.com")
+    org.fails(401, "GET", "/auth/me")
+    body = {"email": "owner@example.com", "password": password, "token": True}
+    assert client.post("/api/v1/auth/login", json=body).status_code == 200
+    with pytest.raises(SystemExit):
+        cli.reset_password("nobody@example.com")
