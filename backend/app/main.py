@@ -78,7 +78,7 @@ def create_app() -> FastAPI:
         title="Wanger Cloud API",
         version="1",
         lifespan=_lifespan,
-        openapi_url="/api/v1/openapi.json",
+        openapi_url=None if production else "/api/v1/openapi.json",
         docs_url=None if production else "/api/docs",
         redoc_url=None,
     )

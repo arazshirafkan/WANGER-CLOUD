@@ -3,9 +3,11 @@
 import uuid
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app import cli
 from app.db import session_scope
+from app.main import create_app
 from app.models import AuthSession, Credential, utcnow
 from tests.helpers import PASSWORD, Org, drain
 
@@ -295,3 +297,9 @@ def test_an_operator_can_reset_a_password(org, client):
     assert client.post("/api/v1/auth/login", json=body).status_code == 200
     with pytest.raises(SystemExit):
         cli.reset_password("nobody@example.com")
+
+
+def test_the_api_description_is_not_public_in_production(client, settings):
+    assert client.get("/api/v1/openapi.json").status_code == 200
+    settings(environment="production", encryption_keys="v1:" + "A" * 43 + "=")
+    assert TestClient(create_app()).get("/api/v1/openapi.json").status_code == 404
