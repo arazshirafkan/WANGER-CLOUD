@@ -747,6 +747,7 @@ def _call_agent(job: Job, run_id: uuid.UUID, step_id: uuid.UUID, agent_id: uuid.
         finish(db, execution, X.SUCCEEDED, duration_ms=int(elapsed * 1000))
         if agent.quota_exhausted_until:
             agent.quota_exhausted_until, agent.quota_message = None, ""
+        agent.health_status, agent.health_message, agent.health_checked_at = "HEALTHY", "", utcnow()
         if step.status != S.RUNNING:
             return  # cancelled while the agent was working; nothing is applied
 

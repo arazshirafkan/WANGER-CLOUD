@@ -6,9 +6,10 @@ from datetime import timedelta
 import pytest
 
 from app.db import session_scope
-from app.models import Workspace, utcnow
+from app.models import RuntimeHealth, Workspace, utcnow
 from app.runtime.paths import safe_relative_path
 from app.services import workspaces
+from app.worker import report_health
 from tests.helpers import drain
 
 
@@ -194,3 +195,12 @@ def test_project_context_is_kept_and_exported(org, ws, settings):
     assert error["code"] == "secret_rejected"
     org.ok("DELETE", f"/projects/{project_id}/context/history")
     assert org.get(f"/projects/{project_id}/context")["history"] == []
+
+
+def test_runtime_health_comes_from_a_worker_and_goes_stale(org):
+    assert org.get("/providers/local/health")["message"].startswith("No worker")
+    report_health()
+    assert org.get("/providers/local/health")["healthy"] is True
+    with session_scope() as db:
+        db.get(RuntimeHealth, "local").checked_at = utcnow() - timedelta(minutes=5)
+    assert org.get("/providers/local/health")["healthy"] is False

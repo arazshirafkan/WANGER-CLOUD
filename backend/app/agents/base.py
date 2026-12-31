@@ -17,7 +17,7 @@ from app.states import ErrorCategory
 
 CATEGORIES = {
     "architecture": ("planning",),
-    "developer": ("code_generation",),
+    "developer": ("code_generation", "debugging"),
     "review": ("code_review",),
     "testing": ("test_analysis",),
     "debugging": ("code_generation", "debugging"),

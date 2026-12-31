@@ -1,0 +1,89 @@
+# Wanger Cloud on one Docker host. See docs/DEPLOYMENT.md.
+# The worker controls the Docker daemon, which equals root on this machine: use a host that runs nothing else.
+name: wanger-cloud
+
+x-backend: &backend
+  build: ./backend
+  image: wanger-cloud-backend
+  restart: unless-stopped
+  environment: &settings
+    WANGER_DATABASE_URL: postgresql+psycopg://wanger:${POSTGRES_PASSWORD:?run ./scripts/create-env.sh first}@postgres:5432/wanger
+    WANGER_ENCRYPTION_KEYS: ${WANGER_ENCRYPTION_KEYS:?run ./scripts/create-env.sh first}
+    WANGER_ENVIRONMENT: ${WANGER_ENVIRONMENT:-production}
+    WANGER_REGISTRATION_MODE: ${WANGER_REGISTRATION_MODE:-bootstrap}
+    WANGER_ENABLE_MOCK_INTEGRATIONS: ${WANGER_ENABLE_MOCK_INTEGRATIONS:-true}
+    WANGER_ENABLE_REAL_GITHUB: ${WANGER_ENABLE_REAL_GITHUB:-false}
+    WANGER_AGENT_ALLOWED_HOSTS: ${WANGER_AGENT_ALLOWED_HOSTS:-[]}
+    WANGER_ALLOW_PAID_PROVIDERS: ${WANGER_ALLOW_PAID_PROVIDERS:-false}
+    WANGER_ALLOW_WORKSPACE_EGRESS: ${WANGER_ALLOW_WORKSPACE_EGRESS:-false}
+    WANGER_METRICS_TOKEN: ${WANGER_METRICS_TOKEN:-}
+    WANGER_LOG_LEVEL: ${WANGER_LOG_LEVEL:-INFO}
+    WANGER_TRUSTED_PROXY_HOPS: ${WANGER_TRUSTED_PROXY_HOPS:-1}
+  volumes: [data:/data]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+  tmpfs: [/tmp]
+  logging: &logging { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment: { POSTGRES_USER: wanger, POSTGRES_DB: wanger, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}" }
+    volumes: [postgres:/var/lib/postgresql/data]
+    networks: [database]
+    healthcheck: { test: [CMD-SHELL, pg_isready -U wanger], interval: 5s, retries: 10 }
+    mem_limit: 512m
+    logging: *logging
+
+  migrate:
+    <<: *backend
+    command: [alembic, upgrade, head]
+    restart: "no"
+    networks: [database]
+    depends_on: { postgres: { condition: service_healthy } }
+
+  api:
+    <<: *backend
+    networks: [database, web, outbound]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as r; r.urlopen('http://localhost:8000/readyz', timeout=3)"]
+      interval: 10s
+      retries: 6
+    mem_limit: 512m
+
+  worker:
+    <<: *backend
+    command: [python, -m, app.worker]
+    environment: { <<: *settings, WANGER_WORKER_CONCURRENCY: "${WANGER_WORKER_CONCURRENCY:-4}", WANGER_WORKER_METRICS_PORT: "9100" }
+    networks: [database, outbound]
+    # Only this service reaches the Docker daemon.
+    volumes: [data:/data, /var/run/docker.sock:/var/run/docker.sock]
+    group_add: ["${DOCKER_GID:-999}"]
+    stop_grace_period: 60s
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    mem_limit: 768m
+
+  web:
+    build: ./frontend
+    image: wanger-cloud-web
+    restart: unless-stopped
+    # Local only. Put a TLS proxy in front before anyone else uses it.
+    ports: ["127.0.0.1:${WEB_PORT:-8080}:8080"]
+    networks: [web]
+    depends_on: { api: { condition: service_healthy } }
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    logging: *logging
+
+networks:
+  database: { internal: true }
+  web: {}
+  outbound: {}
+
+volumes:
+  postgres:
+  data:

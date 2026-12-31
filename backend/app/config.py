@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     login_rate_limit_per_minute: int = 10
     trusted_proxy_hops: int = 0
     metrics_token: SecretStr = SecretStr("")
+    # Workers count executions, failovers and quota failures. This port has no authentication: keep it private.
+    worker_metrics_port: int = 0
 
     # Integrations. Everything that reaches outside this deployment is off by default.
     enable_mock_integrations: bool = True

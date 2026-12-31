@@ -18,3 +18,4 @@ backend/data/
 *.pem
 *.key
 *.tsbuildinfo
+/backups/

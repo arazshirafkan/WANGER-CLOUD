@@ -8,11 +8,21 @@ import uuid
 from collections.abc import Callable
 from datetime import timedelta
 
+from prometheus_client import start_http_server
 from sqlalchemy import delete, func, select
 
 from app.config import get_settings
 from app.db import session_scope
-from app.models import Artifact, AuthSession, Execution, ExecutionLog, Job, WebhookDelivery, utcnow
+from app.models import (
+    Artifact,
+    AuthSession,
+    Execution,
+    ExecutionLog,
+    Job,
+    RuntimeHealth,
+    WebhookDelivery,
+    utcnow,
+)
 from app.observability import JOBS, QUEUE_DEPTH, bind, configure_logging, log_context
 from app.runtime.base import RuntimeBackendError
 from app.runtime.registry import runtimes
@@ -104,7 +114,7 @@ class Worker:
 
     def maintain(self) -> None:
         """Periodic housekeeping. Each part is independent, so one failure does not stop the others."""
-        for part in (self._idle, orchestrator_wake, self._orphans, purge):
+        for part in (report_health, self._idle, orchestrator_wake, self._orphans, purge):
             try:
                 part()
             except RuntimeBackendError as exc:
@@ -152,11 +162,20 @@ class Worker:
         for thread in (*threads, heartbeat):
             thread.start()
         log.info("worker started", extra={"concurrency": len(threads)})
-        while not self.stopping.wait(15):
+        while True:
             self.maintain()
+            if self.stopping.wait(15):
+                break
         for thread in (*threads, heartbeat):
             thread.join()
         log.info("worker stopped")
+
+
+def report_health() -> None:
+    results = [(name, *r.health()) for name, r in runtimes().items() if r.capabilities().status == "available"]
+    with session_scope() as db:
+        for name, healthy, message in results:
+            db.merge(RuntimeHealth(runtime=name, healthy=healthy, message=redact(message)[:500], checked_at=utcnow()))
 
 
 def orchestrator_wake() -> None:
@@ -178,6 +197,8 @@ def purge() -> None:
 def main() -> None:
     settings = get_settings()
     configure_logging(settings.log_level)
+    if settings.worker_metrics_port:
+        start_http_server(settings.worker_metrics_port)
     worker = Worker()
     for name in (signal.SIGINT, signal.SIGTERM):
         signal.signal(name, lambda *_: worker.stopping.set())

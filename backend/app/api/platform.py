@@ -15,7 +15,7 @@ from app.audit import audit
 from app.authz import AGENT_PERMISSIONS, visible_projects
 from app.config import get_settings
 from app.errors import AppError, Conflict, NotFound
-from app.models import Agent, Execution, OrchestrationStep, Project, Workspace, utcnow
+from app.models import Agent, Execution, OrchestrationStep, Project, RuntimeHealth, Workspace, utcnow
 from app.runtime.registry import runtimes
 from app.security.redaction import contains_secret
 from app.services import credentials, workspaces
@@ -202,15 +202,17 @@ def list_providers(me: Me):
 
 
 @router.get("/providers/{provider_id}/health")
-def provider_health(provider_id: str, me: Me):
+def provider_health(provider_id: str, db: DB, me: Me):
     runtime = runtimes().get(provider_id)
     if not runtime:
         raise NotFound("Provider not found")
     capabilities = runtime.capabilities()
     if capabilities.status != "available":
         return {"id": provider_id, "healthy": False, "message": capabilities.blocked_reason}
-    healthy, message = runtime.health()
-    return {"id": provider_id, "healthy": healthy, "message": message}
+    report = db.get(RuntimeHealth, provider_id)
+    if not report or report.checked_at < utcnow() - timedelta(minutes=2):
+        return {"id": provider_id, "healthy": False, "message": "No worker has reported in the last two minutes"}
+    return {"id": provider_id, "healthy": report.healthy, "message": report.message}
 
 
 @router.get("/usage")

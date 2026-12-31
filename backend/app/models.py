@@ -476,6 +476,16 @@ class Job(Entity, Base):
     )
 
 
+class RuntimeHealth(Base):
+    """Last result reported by a worker. The API has no access to the runtimes themselves."""
+
+    __tablename__ = "runtime_health"
+    runtime: Mapped[str] = mapped_column(String(40), primary_key=True)
+    healthy: Mapped[bool]
+    message: Mapped[str] = mapped_column(default="")
+    checked_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
 class AuditLog(Base):
     """Append only. Rows outlive the users and organizations they mention, so there are no foreign keys."""
 
