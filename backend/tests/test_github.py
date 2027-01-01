@@ -223,3 +223,12 @@ def test_the_token_is_not_visible_in_arguments_or_errors(monkeypatch):
         git(["ls-remote", f"file:///nonexistent/{TOKEN}"], token=TOKEN)
     assert TOKEN not in error.value.message
     assert not any("Authorization" in str(c) for c in calls)
+
+
+def test_git_leaves_no_background_maintenance_behind(tmp_path, monkeypatch):
+    """Detached maintenance changes .git while it is being archived or removed."""
+    monkeypatch.setenv("GIT_TRACE", str(tmp_path / "trace"))
+    gitops.git(["init", "--quiet", str(tmp_path / "repo")])
+    gitops.git(["commit", "--quiet", "--allow-empty", "-m", "x"], tmp_path / "repo")
+    assert "commit" in (tmp_path / "trace").read_text()
+    assert "maintenance run" not in (tmp_path / "trace").read_text()

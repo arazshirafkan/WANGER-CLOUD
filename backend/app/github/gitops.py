@@ -46,7 +46,9 @@ def git(args: list[str], cwd: Path | None = None, token: str | None = None, stdi
             "GIT_CONFIG_KEY_0": "http.extraHeader",
             "GIT_CONFIG_VALUE_0": f"Authorization: Basic {basic}",
         }
-    command = ["git", "-c", "core.hooksPath=/dev/null", "-c", "safe.directory=*", *args]
+    # Clones are short-lived. Background maintenance would change .git while it is archived or deleted.
+    options = ("core.hooksPath=/dev/null", "safe.directory=*", "maintenance.auto=false", "gc.auto=0")
+    command = ["git", *(part for option in options for part in ("-c", option)), *args]
     try:
         done = subprocess.run(command, cwd=cwd, env=env, input=stdin, capture_output=True, timeout=300)
     except subprocess.TimeoutExpired as exc:
